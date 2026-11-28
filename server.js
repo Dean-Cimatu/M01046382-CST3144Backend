@@ -4,10 +4,8 @@ var path = require("path");
 
 var app = express();
 
-// allow requests from the front-end (different origin)
 app.use(cors());
 
-// read JSON sent in request bodies (e.g. new orders) into request.body
 app.use(express.json());
 
 var lessons = [
@@ -23,27 +21,24 @@ var lessons = [
     { id: 1010, subject: "Chess",            location: "Kilburn",       price: 65,  availability: 5, image: "images/chess.svg",     alt: "Chess" }
 ];
 
-// LOGGER middleware: prints every incoming request (time, method, url) to the console
+// logger
 app.use(function(request, response, next) {
     console.log(new Date().toISOString() + " " + request.method + " " + request.url);
     next();
 });
 
-// STATIC FILE middleware: /images/maths.svg returns the file from the images folder
+// lesson images
 var imagePath = path.resolve(__dirname, "images");
 app.use("/images", express.static(imagePath));
 
-// if express.static did not find the image, it calls next() and we end up here
 app.use("/images", function(request, response) {
     response.status(404).send("Image not found: " + request.url);
 });
 
-// GET /lessons: returns all lessons as JSON
 app.get("/lessons", function(request, response) {
     response.json(lessons);
 });
 
-// POST /orders: receives a new order from the front-end and logs it
 app.post("/orders", function(request, response) {
     var order = request.body;
     console.log("New order from " + order.name + " (" + order.phone + "):");
@@ -51,12 +46,10 @@ app.post("/orders", function(request, response) {
     response.json({ message: "Order received" });
 });
 
-// any other request: 404
 app.use(function(request, response) {
     response.status(404).send("Page not found");
 });
 
-// Render sets PORT itself; locally we fall back to 3000
 const port = process.env.PORT || 3000;
 
 app.listen(port, function() {
