@@ -46,6 +46,8 @@ app.get("/search", async function(request, response) {
         $or: [
             { subject: { $regex: text, $options: "i" } },
             { location: { $regex: text, $options: "i" } },
+            { day: { $regex: text, $options: "i" } },
+            { time: { $regex: text, $options: "i" } },
             // price and availability are numbers so turn them into text first
             { $expr: { $regexMatch: { input: { $toString: "$price" }, regex: text } } },
             { $expr: { $regexMatch: { input: { $toString: "$availability" }, regex: text } } }
@@ -175,25 +177,12 @@ function canManage(user, teacherID) {
     return user.role === "admin" || user.teacherID === teacherID;
 }
 
-// change the days a teacher works, e.g. body { "days": ["Mon", "Thu"] }
-app.put("/teachers/:id/days", requireStaff, async function(request, response) {
-    const teacherID = Number(request.params.id);
-    if (!canManage(request.user, teacherID)) {
-        return response.status(403).json({ error: "You can only change your own days" });
-    }
-    const days = request.body.days;
-    if (!Array.isArray(days) || days.length === 0 || !days.every(day => /^(Mon|Tue|Wed|Thu|Fri|Sat)$/.test(day))) {
-        return response.status(400).json({ error: "Pick at least one day from Mon to Sat" });
-    }
-    let result = await db.collection("teachers").updateOne({ id: teacherID }, { $set: { days: days } });
-    response.json(result);
-});
-
-// a teacher adds a new session: saved as a new lesson with 5 spaces and linked to the teacher
+// a teacher adds a new course: two weekly sessions, each saved as a lesson with 5 spaces
+// e.g. body { subject, location, price, teacherID, sessions: [{ day: "Mon", time: "15:00" }, { day: "Thu", time: "15:00" }] }
 app.post("/lessons", requireStaff, async function(request, response) {
-    const { subject, location, price, teacherID } = request.body || {};
+    const { subject, location, price, teacherID, sessions } = request.body || {};
     if (!canManage(request.user, teacherID)) {
-        return response.status(403).json({ error: "You can only add sessions for yourself" });
+        return response.status(403).json({ error: "You can only add courses for yourself" });
     }
     if (!/^[A-Za-z0-9 ]{2,40}$/.test(subject || "")) {
         return response.status(400).json({ error: "Subject must be 2-40 letters or numbers" });
@@ -204,17 +193,38 @@ app.post("/lessons", requireStaff, async function(request, response) {
     if (!Number.isInteger(price) || price <= 0) {
         return response.status(400).json({ error: "Price must be a whole number above 0" });
     }
+    if (!Array.isArray(sessions) || sessions.length !== 2 ||
+        !sessions.every(s => /^(Mon|Tue|Wed|Thu|Fri|Sat)$/.test(s.day) && /^(1[0-7]):00$/.test(s.time))) {
+        return response.status(400).json({ error: "Pick two sessions, Mon to Sat, starting 10:00 to 17:00" });
+    }
+    if (sessions[0].day === sessions[1].day && sessions[0].time === sessions[1].time) {
+        return response.status(400).json({ error: "The two sessions must be at different times" });
+    }
 
     let lessons = db.collection("lessons");
-    // next id = highest existing id + 1
-    const last = await lessons.find().sort({ id: -1 }).limit(1).toArray();
-    const newID = last.length > 0 ? last[0].id + 1 : 1001;
-    const lesson = {
-        id: newID, subject: subject, location: location, price: price,
-        availability: 5, image: "images/default.svg", alt: subject
-    };
-    let result = await lessons.insertOne(lesson);
-    await db.collection("teachers").updateOne({ id: teacherID }, { $push: { lessons: newID } });
+    let teacher = await db.collection("teachers").findOne({ id: teacherID });
+    if (!teacher) {
+        return response.status(404).json({ error: "Teacher not found" });
+    }
+    // a teacher cannot teach two sessions at the same time
+    for (const session of sessions) {
+        const clash = await lessons.findOne({ id: { $in: teacher.lessons }, day: session.day, time: session.time });
+        if (clash) {
+            return response.status(409).json({ error: "You already teach " + clash.subject + " on " + session.day + " at " + session.time });
+        }
+    }
+
+    // next ids = highest existing id + 1, same for the course number
+    const lastLesson = await lessons.find().sort({ id: -1 }).limit(1).toArray();
+    const lastCourse = await lessons.find().sort({ course: -1 }).limit(1).toArray();
+    const firstID = lastLesson.length > 0 ? lastLesson[0].id + 1 : 1001;
+    const course = lastCourse.length > 0 ? lastCourse[0].course + 1 : 1;
+    const newLessons = sessions.map((session, i) => ({
+        id: firstID + i, course: course, subject: subject, location: location, price: price,
+        day: session.day, time: session.time, availability: 5, image: "images/default.svg", alt: subject
+    }));
+    let result = await lessons.insertMany(newLessons);
+    await db.collection("teachers").updateOne({ id: teacherID }, { $push: { lessons: { $each: [firstID, firstID + 1] } } });
     response.status(201).json(result);
 });
 
@@ -226,13 +236,6 @@ app.get("/orders/user/:username", async function(request, response) {
 });
 
 app.post("/orders", async function(request, response) {
-    // each booked session repeats weekly: a day like "Tue" and a start time from 10:00 to 17:00
-    const bookings = request.body.bookings || [];
-    for (const booking of bookings) {
-        if (!/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)$/.test(booking.day) || !/^(1[0-7]):00$/.test(booking.time)) {
-            return response.status(400).json({ error: "Invalid session day or time" });
-        }
-    }
     let collection = db.collection("orders");
     let result = await collection.insertOne(request.body);
     console.log("New order saved:", request.body);
