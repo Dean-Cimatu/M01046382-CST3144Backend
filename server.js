@@ -37,6 +37,44 @@ app.get("/lessons", async function(request, response) {
     response.json(results);
 });
 
+// search all lesson fields, e.g. /search?q=hen
+app.get("/search", async function(request, response) {
+    // escape characters like . or * so they are searched for as normal text
+    const text = (request.query.q || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const query = {
+        $or: [
+            { subject: { $regex: text, $options: "i" } },
+            { location: { $regex: text, $options: "i" } },
+            // price and availability are numbers so turn them into text first
+            { $expr: { $regexMatch: { input: { $toString: "$price" }, regex: text } } },
+            { $expr: { $regexMatch: { input: { $toString: "$availability" }, regex: text } } }
+        ]
+    };
+    let collection = db.collection("lessons");
+    let results = await collection.find(query).toArray();
+    response.json(results);
+});
+
+// number of spaces already bought for one lesson, e.g. /enrolment/1001
+app.get("/enrolment/:lessonid", async function(request, response) {
+    const lessonID = Number(request.params.lessonid);
+    if (isNaN(lessonID)) {
+        return response.status(400).json({ error: "Invalid lesson id" });
+    }
+    let collection = db.collection("orders");
+    let orders = await collection.find({ "lessons.lessonID": lessonID }).toArray();
+
+    let enrolment = 0;
+    for (const order of orders) {
+        for (const item of order.lessons) {
+            if (item.lessonID === lessonID) {
+                enrolment += item.spaces;
+            }
+        }
+    }
+    response.json({ lessonID: lessonID, enrolment: enrolment });
+});
+
 app.post("/orders", async function(request, response) {
     let collection = db.collection("orders");
     let result = await collection.insertOne(request.body);
