@@ -3,7 +3,7 @@ require("dotenv").config({ path: "./config.env" });
 var express = require("express");
 var cors = require("cors");
 var path = require("path");
-const { MongoClient } = require("mongodb");
+const { MongoClient, ObjectId } = require("mongodb");
 
 // connect to atlas
 const uri = process.env.MONGODB_PREFIX + process.env.MONGODB_USERNAME + ":" +
@@ -41,6 +41,19 @@ app.post("/orders", async function(request, response) {
     let collection = db.collection("orders");
     let result = await collection.insertOne(request.body);
     console.log("New order saved:", request.body);
+    response.json(result);
+});
+
+// updates whatever fields are sent in the body
+app.put("/lessons/:_id", async function(request, response) {
+    if (!ObjectId.isValid(request.params._id)) {
+        return response.status(400).json({ error: "Invalid lesson id" });
+    }
+    let collection = db.collection("lessons");
+    const query = { _id: new ObjectId(request.params._id) };
+    const updates = { $set: request.body };
+    let result = await collection.updateOne(query, updates);
+    console.log(result);
     response.json(result);
 });
 
