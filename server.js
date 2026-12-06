@@ -150,7 +150,72 @@ app.post("/login", async function(request, response) {
     if (!user || hashPassword(password, user.salt) !== user.passwordHash) {
         return response.status(401).json({ error: "Wrong username or password" });
     }
-    response.json({ username: user.username, name: user.name, phone: user.phone, email: user.email });
+    // a random token the front-end sends back to prove who it is on teacher/admin routes
+    const token = crypto.randomBytes(24).toString("hex");
+    await db.collection("users").updateOne({ _id: user._id }, { $set: { token: token } });
+    response.json({
+        username: user.username, name: user.name, phone: user.phone, email: user.email,
+        role: user.role || "student", teacherID: user.teacherID || null, token: token
+    });
+});
+
+// middleware for teacher/admin routes: finds the user from the token in the request header
+async function requireStaff(request, response, next) {
+    const token = request.get("x-token");
+    const user = token ? await db.collection("users").findOne({ token: token }) : null;
+    if (!user || (user.role !== "teacher" && user.role !== "admin")) {
+        return response.status(403).json({ error: "Teachers and admins only" });
+    }
+    request.user = user;
+    next();
+}
+
+// a teacher can only manage themselves, an admin can manage any teacher
+function canManage(user, teacherID) {
+    return user.role === "admin" || user.teacherID === teacherID;
+}
+
+// change the days a teacher works, e.g. body { "days": ["Mon", "Thu"] }
+app.put("/teachers/:id/days", requireStaff, async function(request, response) {
+    const teacherID = Number(request.params.id);
+    if (!canManage(request.user, teacherID)) {
+        return response.status(403).json({ error: "You can only change your own days" });
+    }
+    const days = request.body.days;
+    if (!Array.isArray(days) || days.length === 0 || !days.every(day => /^(Mon|Tue|Wed|Thu|Fri|Sat)$/.test(day))) {
+        return response.status(400).json({ error: "Pick at least one day from Mon to Sat" });
+    }
+    let result = await db.collection("teachers").updateOne({ id: teacherID }, { $set: { days: days } });
+    response.json(result);
+});
+
+// a teacher adds a new session: saved as a new lesson with 5 spaces and linked to the teacher
+app.post("/lessons", requireStaff, async function(request, response) {
+    const { subject, location, price, teacherID } = request.body || {};
+    if (!canManage(request.user, teacherID)) {
+        return response.status(403).json({ error: "You can only add sessions for yourself" });
+    }
+    if (!/^[A-Za-z0-9 ]{2,40}$/.test(subject || "")) {
+        return response.status(400).json({ error: "Subject must be 2-40 letters or numbers" });
+    }
+    if (!/^[A-Za-z ]{2,40}$/.test(location || "")) {
+        return response.status(400).json({ error: "Location must be letters only" });
+    }
+    if (!Number.isInteger(price) || price <= 0) {
+        return response.status(400).json({ error: "Price must be a whole number above 0" });
+    }
+
+    let lessons = db.collection("lessons");
+    // next id = highest existing id + 1
+    const last = await lessons.find().sort({ id: -1 }).limit(1).toArray();
+    const newID = last.length > 0 ? last[0].id + 1 : 1001;
+    const lesson = {
+        id: newID, subject: subject, location: location, price: price,
+        availability: 5, image: "images/default.svg", alt: subject
+    };
+    let result = await lessons.insertOne(lesson);
+    await db.collection("teachers").updateOne({ id: teacherID }, { $push: { lessons: newID } });
+    response.status(201).json(result);
 });
 
 // orders made by one logged in user
