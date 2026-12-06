@@ -75,6 +75,27 @@ app.get("/enrolment/:lessonid", async function(request, response) {
     response.json({ lessonID: lessonID, enrolment: enrolment });
 });
 
+app.get("/teachers", async function(request, response) {
+    let collection = db.collection("teachers");
+    let results = await collection.find({}).toArray();
+    response.json(results);
+});
+
+// lessons taught by one teacher, e.g. /teachers/1/lessons
+app.get("/teachers/:id/lessons", async function(request, response) {
+    const teacherID = Number(request.params.id);
+    if (isNaN(teacherID)) {
+        return response.status(400).json({ error: "Invalid teacher id" });
+    }
+    let teacher = await db.collection("teachers").findOne({ id: teacherID });
+    if (!teacher) {
+        return response.status(404).json({ error: "Teacher not found" });
+    }
+    // $in finds every lesson whose id is in the teacher's lessons list
+    let results = await db.collection("lessons").find({ id: { $in: teacher.lessons } }).toArray();
+    response.json(results);
+});
+
 app.post("/orders", async function(request, response) {
     let collection = db.collection("orders");
     let result = await collection.insertOne(request.body);
