@@ -3,6 +3,7 @@ require("dotenv").config({ path: "./config.env" });
 var express = require("express");
 var cors = require("cors");
 var path = require("path");
+var crypto = require("crypto");
 const { MongoClient, ObjectId } = require("mongodb");
 
 // connect to atlas
@@ -93,6 +94,69 @@ app.get("/teachers/:id/lessons", async function(request, response) {
     }
     // $in finds every lesson whose id is in the teacher's lessons list
     let results = await db.collection("lessons").find({ id: { $in: teacher.lessons } }).toArray();
+    response.json(results);
+});
+
+// passwords are never stored as plain text: scrypt + a random salt (built into node)
+function hashPassword(password, salt) {
+    return crypto.scryptSync(password, salt, 64).toString("hex");
+}
+
+// register a new user
+app.post("/users", async function(request, response) {
+    const { username, name, phone, email, password } = request.body || {};
+
+    if (!/^[A-Za-z0-9_]{3,20}$/.test(username || "")) {
+        return response.status(400).json({ error: "Username must be 3-20 letters, numbers or _" });
+    }
+    if (!/^[A-Za-z]+( [A-Za-z]+)*$/.test(name || "")) {
+        return response.status(400).json({ error: "Name must be letters only" });
+    }
+    if (!/^[0-9]+$/.test(phone || "")) {
+        return response.status(400).json({ error: "Phone must be numbers only" });
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email || "")) {
+        return response.status(400).json({ error: "A valid email address is required" });
+    }
+    if (!/^(?=.*[A-Za-z])(?=.*[0-9]).{6,}$/.test(password || "")) {
+        return response.status(400).json({ error: "Password needs 6+ characters with a letter and a number" });
+    }
+
+    let collection = db.collection("users");
+    const existing = await collection.findOne({ username: username.toLowerCase() });
+    if (existing) {
+        return response.status(409).json({ error: "Username already taken" });
+    }
+
+    const salt = crypto.randomBytes(16).toString("hex");
+    await collection.insertOne({
+        username: username.toLowerCase(),
+        name: name,
+        phone: phone,
+        email: email.toLowerCase(),
+        salt: salt,
+        passwordHash: hashPassword(password, salt)
+    });
+    response.status(201).json({ username: username.toLowerCase(), name: name, phone: phone, email: email.toLowerCase() });
+});
+
+// log in: check the password against the stored hash
+app.post("/login", async function(request, response) {
+    const { username, password } = request.body || {};
+    if (!username || !password) {
+        return response.status(400).json({ error: "Username and password are required" });
+    }
+    let user = await db.collection("users").findOne({ username: username.toLowerCase() });
+    if (!user || hashPassword(password, user.salt) !== user.passwordHash) {
+        return response.status(401).json({ error: "Wrong username or password" });
+    }
+    response.json({ username: user.username, name: user.name, phone: user.phone, email: user.email });
+});
+
+// orders made by one logged in user
+app.get("/orders/user/:username", async function(request, response) {
+    let collection = db.collection("orders");
+    let results = await collection.find({ username: request.params.username.toLowerCase() }).toArray();
     response.json(results);
 });
 
