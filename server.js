@@ -44,6 +44,24 @@ app.post("/orders", async function(request, response) {
     response.json(result);
 });
 
+app.get("/orders", async function(request, response) {
+    let collection = db.collection("orders");
+    let results = await collection.find({}).toArray();
+    response.json(results);
+});
+
+// used by the postman tests to remove the test order
+app.delete("/orders/:id", async function(request, response) {
+    if (!ObjectId.isValid(request.params.id)) {
+        return response.status(400).json({ error: "Invalid order id" });
+    }
+    let collection = db.collection("orders");
+    const query = { _id: new ObjectId(request.params.id) };
+    let result = await collection.deleteOne(query);
+    console.log(result);
+    response.json(result);
+});
+
 // updates whatever fields are sent in the body
 app.put("/lessons/:_id", async function(request, response) {
     if (!ObjectId.isValid(request.params._id)) {
