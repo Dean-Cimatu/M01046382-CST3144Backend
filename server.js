@@ -161,11 +161,11 @@ app.get("/orders/user/:username", async function(request, response) {
 });
 
 app.post("/orders", async function(request, response) {
-    // each booked session needs a date like 2026-12-08 and a start time from 10:00 to 17:00
+    // each booked session repeats weekly: a day like "Tue" and a start time from 10:00 to 17:00
     const bookings = request.body.bookings || [];
     for (const booking of bookings) {
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(booking.date) || !/^(1[0-7]):00$/.test(booking.time)) {
-            return response.status(400).json({ error: "Invalid session date or time" });
+        if (!/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)$/.test(booking.day) || !/^(1[0-7]):00$/.test(booking.time)) {
+            return response.status(400).json({ error: "Invalid session day or time" });
         }
     }
     let collection = db.collection("orders");
