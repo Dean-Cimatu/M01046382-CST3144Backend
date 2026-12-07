@@ -1,0 +1,7 @@
+Image credits
+
+piano.png  - grand piano from "CC0 Music Icons" (OpenClipart set), CC0, https://opengameart.org/content/cc0-music-icons
+chess.png  - knight from "Chess Pieces Pixel Art", CC0, https://opengameart.org/content/chess-pieces-pixel-art
+coding.png - computer from "Icons" pack, CC0, https://opengameart.org/content/icons-12
+
+writing.png, art.png and the mentor portraits in mentors/ were drawn for this project.
