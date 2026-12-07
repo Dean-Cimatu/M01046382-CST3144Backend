@@ -228,6 +228,17 @@ app.post("/lessons", requireStaff, async function(request, response) {
     response.status(201).json(result);
 });
 
+// admin only: put every lesson back to 5 spaces and remove all orders, used to reset the demo
+app.post("/reset", requireStaff, async function(request, response) {
+    if (request.user.role !== "admin") {
+        return response.status(403).json({ error: "Admins only" });
+    }
+    let lessons = await db.collection("lessons").updateMany({}, { $set: { availability: 5 } });
+    let orders = await db.collection("orders").deleteMany({});
+    console.log("Reset: " + lessons.modifiedCount + " lessons, " + orders.deletedCount + " orders removed");
+    response.json({ lessonsReset: lessons.modifiedCount, ordersRemoved: orders.deletedCount });
+});
+
 // orders made by one logged in user
 app.get("/orders/user/:username", async function(request, response) {
     let collection = db.collection("orders");
