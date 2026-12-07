@@ -239,10 +239,14 @@ app.post("/reset", requireStaff, async function(request, response) {
     response.json({ lessonsReset: lessons.modifiedCount, ordersRemoved: orders.deletedCount });
 });
 
-// orders made by one logged in user
-app.get("/orders/user/:username", async function(request, response) {
+// orders made with one phone number, used for the weekly timetable (guests and logged in users)
+app.get("/orders/phone/:phone", async function(request, response) {
+    const phone = request.params.phone;
+    if (!/^[0-9]+$/.test(phone)) {
+        return response.status(400).json({ error: "Phone must be numbers only" });
+    }
     let collection = db.collection("orders");
-    let results = await collection.find({ username: request.params.username.toLowerCase() }).toArray();
+    let results = await collection.find({ phone: phone }).toArray();
     response.json(results);
 });
 
