@@ -42,8 +42,17 @@ app.get("/lessons", async function(request, response) {
 app.get("/search", async function(request, response) {
     // escape characters like . or * so they are searched for as normal text
     const text = (request.query.q || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    // teachers whose first or last name matches, then include all of their lessons
+    let teachers = await db.collection("teachers").find({
+        $or: [
+            { firstName: { $regex: text, $options: "i" } },
+            { lastName: { $regex: text, $options: "i" } }
+        ]
+    }).toArray();
+    let teacherLessons = teachers.flatMap(teacher => teacher.lessons);
     const query = {
         $or: [
+            { id: { $in: teacherLessons } },
             { subject: { $regex: text, $options: "i" } },
             { location: { $regex: text, $options: "i" } },
             { day: { $regex: text, $options: "i" } },
